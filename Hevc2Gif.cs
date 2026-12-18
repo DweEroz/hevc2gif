@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("HEVC vers GIF")]
 [assembly: System.Reflection.AssemblyProduct("HEVC vers GIF")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace Hevc2Gif
 {
@@ -122,6 +122,10 @@ namespace Hevc2Gif
         int doneCount, totalCount;
         Stopwatch watch;
 
+        // Option de test « --simuler-ffmpeg-absent » : fait comme si ffmpeg manquait jusqu'à la fin d'une tentative d'installation.
+        static bool simulateMissingFfmpeg;
+        bool installing;
+
         readonly bool autoStart;
         readonly string shotPath;
 
@@ -131,6 +135,7 @@ namespace Hevc2Gif
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--go") autoStart = true;
+                else if (args[i] == "--simuler-ffmpeg-absent") simulateMissingFfmpeg = true;
                 else if (args[i] == "--shot" && i + 1 < args.Length) shotPath = args[++i];
                 else startFiles.Add(args[i]);
             }
@@ -144,6 +149,7 @@ namespace Hevc2Gif
             {
                 if (autoStart) Start();
                 else if (shotPath != null) DelayedShot();
+                else CheckFfmpeg(false);
             };
         }
 
@@ -531,7 +537,7 @@ namespace Hevc2Gif
             if (busy) return;
             if (jobs.Count == 0) statusLabel.Text = "Aucune vidéo";
             else statusLabel.Text = string.Format(Fr, "{0} vidéo{1} · {2}", jobs.Count, jobs.Count > 1 ? "s" : "", FormatSize(TotalSource()));
-            goButton.Enabled = jobs.Count > 0;
+            goButton.Enabled = jobs.Count > 0 && !installing;
             clearButton.Enabled = jobs.Count > 0;
         }
 
@@ -646,6 +652,7 @@ namespace Hevc2Gif
 
         static string FindTool(string name)
         {
+            if (simulateMissingFfmpeg && name != "gifsicle") return null;
             string exe = name + ".exe";
             var candidates = new List<string>();
             candidates.Add(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, exe));
@@ -657,28 +664,132 @@ namespace Hevc2Gif
                 try { candidates.Add(System.IO.Path.Combine(trimmed, exe)); } catch (Exception) { }
             }
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string programs = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             candidates.Add(System.IO.Path.Combine(local, @"Microsoft\WinGet\Links\" + exe));
+            candidates.Add(System.IO.Path.Combine(programs, @"WinGet\Links\" + exe));
             foreach (string candidate in candidates)
             {
                 try { if (File.Exists(candidate)) return candidate; } catch (Exception) { }
             }
-            try
+            // Juste après une installation par winget, le PATH de ce programme n'est pas encore à jour :
+            // on va chercher directement dans le dossier du paquet.
+            foreach (string packages in new string[] {
+                System.IO.Path.Combine(local, @"Microsoft\WinGet\Packages"), System.IO.Path.Combine(programs, @"WinGet\Packages") })
             {
-                string packages = System.IO.Path.Combine(local, @"Microsoft\WinGet\Packages");
-                if (Directory.Exists(packages))
+                try
+                {
+                    if (!Directory.Exists(packages)) continue;
                     foreach (string package in Directory.GetDirectories(packages, "Gyan.FFmpeg*"))
                         foreach (string found in Directory.GetFiles(package, exe, SearchOption.AllDirectories))
                             return found;
+                }
+                catch (Exception) { }
             }
-            catch (Exception) { }
             return null;
+        }
+
+        // Vrai si ffmpeg et ffprobe sont disponibles. Sinon propose de les installer avec winget ;
+        // thenStart relance la conversion une fois l'installation terminée.
+        bool CheckFfmpeg(bool thenStart)
+        {
+            if (FindTool("ffmpeg") != null && FindTool("ffprobe") != null) return true;
+            if (installing) return false;
+
+            if (FindWinget() == null)
+            {
+                ShowManualInstall("Hevc2Gif a besoin de ffmpeg pour convertir les vidéos, et il n'est pas installé sur ce PC.");
+                return false;
+            }
+            DialogResult answer = MessageBox.Show(this,
+                "Hevc2Gif a besoin de ffmpeg pour convertir les vidéos, et il n'est pas installé sur ce PC.\r\n\r\n"
+                + "L'installer maintenant ?\r\n\r\n"
+                + "Une fenêtre de commande va s'ouvrir le temps du téléchargement (winget install Gyan.FFmpeg), puis se refermer toute seule.",
+                "ffmpeg manquant", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes)
+            {
+                statusLabel.Text = "ffmpeg manquant : conversion impossible pour l'instant";
+                return false;
+            }
+            InstallFfmpeg(thenStart);
+            return false;
+        }
+
+        static string FindWinget()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var candidates = new List<string>();
+            foreach (string dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                string trimmed = dir.Trim().Trim('"');
+                if (trimmed.Length == 0) continue;
+                try { candidates.Add(System.IO.Path.Combine(trimmed, "winget.exe")); } catch (Exception) { }
+            }
+            candidates.Add(System.IO.Path.Combine(local, @"Microsoft\WindowsApps\winget.exe"));
+            foreach (string candidate in candidates)
+            {
+                try { if (File.Exists(candidate)) return candidate; } catch (Exception) { }
+            }
+            return null;
+        }
+
+        void InstallFfmpeg(bool thenStart)
+        {
+            installing = true;
+            goButton.Enabled = false;
+            statusLabel.Text = "Installation de ffmpeg en cours…";
+
+            // --no-upgrade : on installe ce qui manque, on ne met jamais à jour un ffmpeg déjà présent.
+            // En cas d'échec la fenêtre reste ouverte (pause) pour laisser lire le message de winget.
+            var info = new ProcessStartInfo("cmd.exe",
+                "/c title Installation de ffmpeg & winget install --id Gyan.FFmpeg --exact --source winget --no-upgrade || pause");
+            info.UseShellExecute = true;
+
+            Task.Factory.StartNew(delegate()
+            {
+                try
+                {
+                    using (Process process = Process.Start(info)) process.WaitForExit();
+                }
+                catch (Exception) { }
+            }, TaskCreationOptions.LongRunning).ContinueWith(delegate(Task t)
+            {
+                Post(delegate { InstallFinished(thenStart); });
+            });
+        }
+
+        void InstallFinished(bool thenStart)
+        {
+            installing = false;
+            simulateMissingFfmpeg = false;
+            UpdateIdleStatus();
+            if (FindTool("ffmpeg") != null && FindTool("ffprobe") != null)
+            {
+                statusLabel.Text = "ffmpeg est installé";
+                Activate();
+                if (thenStart) Start();
+            }
+            else
+            {
+                statusLabel.Text = "ffmpeg manquant : conversion impossible pour l'instant";
+                ShowManualInstall("L'installation de ffmpeg n'a pas abouti.");
+            }
+        }
+
+        void ShowManualInstall(string reason)
+        {
+            MessageBox.Show(this,
+                reason + "\r\n\r\nPour l'installer à la main, au choix :\r\n"
+                + "- ouvrir un terminal et lancer « winget install Gyan.FFmpeg » ;\r\n"
+                + "- télécharger ffmpeg sur https://www.gyan.dev/ffmpeg/builds/ et poser ffmpeg.exe et ffprobe.exe à côté de Hevc2Gif.exe.",
+                "ffmpeg manquant", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // ---------------------------------------------------------------- conversion
 
         void Start()
         {
-            if (busy || jobs.Count == 0) return;
+            if (busy || installing || jobs.Count == 0) return;
+            if (!CheckFfmpeg(true)) return;
 
             var options = new RunOptions();
             options.Width = ParseWidth();
@@ -696,13 +807,6 @@ namespace Hevc2Gif
             options.Ffprobe = FindTool("ffprobe");
             options.Lossy = gifsiclePath != null ? CompressionLevels[compressionBox.SelectedIndex] : 0;
             options.Gifsicle = options.Lossy > 0 ? gifsiclePath : null;
-            if (options.Ffmpeg == null || options.Ffprobe == null)
-            {
-                MessageBox.Show(this,
-                    "ffmpeg est introuvable.\r\n\r\nInstalle-le avec « winget install Gyan.FFmpeg », ou pose ffmpeg.exe et ffprobe.exe à côté de ce programme.",
-                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
             if (options.OutputDir != null)
             {
                 try { Directory.CreateDirectory(options.OutputDir); }

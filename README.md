@@ -8,7 +8,7 @@ Pensé pour de courtes vidéos HEVC (captures d'écran, animations d'interface),
 
 ## Téléchargement
 
-Prendre `Hevc2Gif-x.y.z.zip` sur la page des [releases](https://github.com/DweEroz/hevc2gif/releases/latest) et l'extraire dans un dossier. L'archive contient `Hevc2Gif.exe` et gifsicle ; seul ffmpeg reste à installer (voir Prérequis).
+Prendre `Hevc2Gif-x.y.z.zip` sur la page des [releases](https://github.com/DweEroz/hevc2gif/releases/latest) et l'extraire dans un dossier. L'archive contient `Hevc2Gif.exe` et gifsicle. S'il manque ffmpeg, Hevc2Gif propose de l'installer au premier lancement.
 
 L'exécutable n'est pas signé : au premier lancement, Windows peut afficher un avertissement SmartScreen.
 
@@ -44,7 +44,7 @@ Ces chiffres dépendent beaucoup du contenu : une vidéo filmée ou très détai
 ## Prérequis
 
 - Windows 10 ou 11 (le .NET Framework 4 est déjà présent).
-- [ffmpeg](https://ffmpeg.org/), dans le `PATH` ou posé à côté de l'exécutable. Le plus simple : `winget install Gyan.FFmpeg`.
+- [ffmpeg](https://ffmpeg.org/). S'il est absent, Hevc2Gif le signale au lancement et propose de l'installer avec winget (`winget install Gyan.FFmpeg`). À la main : cette même commande, ou `ffmpeg.exe` et `ffprobe.exe` posés à côté de l'exécutable.
 - [gifsicle](https://www.lcdf.org/gifsicle/), facultatif, pour le réglage « Compression ». Il est fourni dans l'archive des releases. En compilant soi-même, télécharger le [portage Windows](https://eternallybored.org/misc/gifsicle/) et poser `gifsicle.exe` à côté de `Hevc2Gif.exe`. Sans lui, le réglage est simplement désactivé.
 
 ## Compilation

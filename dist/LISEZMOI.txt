@@ -12,9 +12,9 @@ Avant le premier lancement
 
 1. Extraire toute l'archive dans un dossier (gifsicle.exe doit rester à côté
    de Hevc2Gif.exe).
-2. Installer ffmpeg s'il n'est pas déjà présent, par exemple avec la commande
-   « winget install Gyan.FFmpeg ».
-3. Lancer Hevc2Gif.exe.
+2. Lancer Hevc2Gif.exe.
+3. Si ffmpeg n'est pas installé sur le PC, Hevc2Gif le signale et propose de
+   l'installer (commande « winget install Gyan.FFmpeg ») : répondre Oui.
 
 Hevc2Gif.exe n'est pas signé : au premier lancement, Windows peut afficher un
 avertissement SmartScreen (« Informations complémentaires », puis « Exécuter
@@ -43,4 +43,5 @@ https://github.com/DweEroz/hevc2gif/releases
 Hevc2Gif lance gifsicle comme un programme séparé ; les deux logiciels
 gardent chacun leur licence.
 
-ffmpeg n'est pas inclus.
+ffmpeg n'est pas inclus dans cette archive : il est installé à part, par
+winget, depuis le paquet Gyan.FFmpeg.
