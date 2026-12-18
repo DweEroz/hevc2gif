@@ -1,8 +1,9 @@
 Hevc2Gif
 ========
 
-Convertit des vidéos en GIF par lot : glisser les fichiers ou les dossiers
-dans la fenêtre, puis cliquer sur « Lancer ».
+Convertit des vidéos en GIF, en WebP animé ou en WebM par lot : glisser les
+fichiers ou les dossiers dans la fenêtre, choisir le format, puis cliquer sur
+« Lancer ».
 
 Mode d'emploi complet : https://github.com/DweEroz/hevc2gif
 

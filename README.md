@@ -1,6 +1,6 @@
 # Hevc2Gif
 
-Convertit des vidéos en GIF par lot, sous Windows : on glisse les fichiers dans la fenêtre, on clique sur « Lancer ».
+Convertit des vidéos en GIF, en WebP animé ou en WebM par lot, sous Windows : on glisse les fichiers dans la fenêtre, on clique sur « Lancer ».
 
 Pensé pour de courtes vidéos HEVC (captures d'écran, animations d'interface), il accepte tout ce que ffmpeg sait lire.
 
@@ -18,20 +18,35 @@ L'exécutable n'est pas signé : au premier lancement, Windows peut afficher un 
 2. Glisser des vidéos ou des dossiers entiers dans la fenêtre.
 3. Cliquer sur « Lancer ».
 
-Les GIF sont écrits à côté de chaque vidéo, ou dans un dossier commun au choix. Les réglages sont mémorisés d'une session à l'autre.
+Les fichiers convertis sont écrits à côté de chaque vidéo, ou dans un dossier commun au choix. Les réglages sont mémorisés d'une session à l'autre.
 
-Un double-clic sur une ligne terminée ouvre le dossier du GIF ; sur une ligne en erreur, il affiche le message complet.
+Un double-clic sur une ligne terminée ouvre le dossier du fichier converti ; sur une ligne en erreur, il affiche le message complet.
+
+## Quel format choisir
+
+| Format | Nature | Poids sur l'exemple ci-dessous | À utiliser quand |
+|---|---|---|---|
+| GIF | Image animée, 256 couleurs | 1,46 Mo | L'outil de destination n'accepte que des GIF. |
+| WebP animé | Image animée, couleurs complètes | 0,62 Mo | L'outil accepte les images WebP mais pas les vidéos. S'insère comme une image. |
+| WebM | Vidéo VP9, sans le son | 0,11 Mo | L'outil accepte les vidéos. S'insère avec une balise `<video autoplay loop muted playsinline>`. |
+
+Exemple : une capture d'interface de 3,8 s en 1500 × 800 à 60 images/s (2,66 Mo en HEVC), convertie à 25 images/s en pleine largeur, qualité Équilibrée. Le WebM gardé à 60 images/s pèse 0,19 Mo.
+
+Chaque format est encodé directement depuis la vidéo source, sans passer par un GIF intermédiaire.
+
+Côté navigateurs, le WebM est lu par Safari sur Mac depuis 2021, mais sur iPhone et iPad seulement à partir d'iOS 17.4 (mars 2024).
 
 ## Réglages
 
 | Réglage | Valeurs | Effet |
 |---|---|---|
+| Format | GIF, WebP animé, WebM | Voir ci-dessus. |
 | Largeur | Originale, ou un nombre de pixels | Réduit la vidéo, sans jamais l'agrandir. C'est le réglage qui pèse le plus sur le poids. |
-| Images/s | 10 à 50 | Plafonné à 50 : au-delà, les navigateurs ralentissent les GIF. Jamais plus que la cadence de la source. |
-| Qualité | Maximale, Équilibrée, Légère | Choix du tramage : diffusion d'erreur, trame régulière, ou aucun. |
-| Compression | Aucune, Légère, Moyenne, Forte | Allègement avec perte par gifsicle. « Légère » reste invisible à l'œil, les niveaux suivants peuvent laisser des traînées sur les fonds unis. |
+| Images/s | Originale, ou 10 à 50 | Jamais plus que la cadence de la source. En GIF, « Originale » est plafonnée à 50 : au-delà, les navigateurs ralentissent les GIF. |
+| Qualité | Maximale, Équilibrée, Légère | GIF : choix du tramage (diffusion d'erreur, trame régulière, aucun). WebP : qualité 90, 80, 65. WebM : crf 24, 32, 40. |
+| Compression | Aucune, Légère, Moyenne, Forte | GIF uniquement : allègement avec perte par gifsicle. « Légère » reste invisible à l'œil, les niveaux suivants peuvent laisser des traînées sur les fonds unis. |
 
-Ordre de grandeur, sur une capture d'interface de 3,8 s en 1500 × 800 à 60 images/s (2,66 Mo en HEVC), convertie à 25 images/s en pleine largeur :
+Ordre de grandeur en GIF, sur le même exemple :
 
 | Qualité | Sans compression | Compression légère |
 |---|---|---|
@@ -62,10 +77,9 @@ powershell -ExecutionPolicy Bypass -File dist\package.ps1 -Version 1.0.0
 Pour chaque vidéo :
 
 1. ffprobe lit la cadence et le type de couleurs. Une source HDR est ramenée en SDR.
-2. Une première passe ffmpeg calcule une palette de 256 couleurs sur toute la vidéo.
-3. Une seconde passe encode le GIF avec cette palette.
-4. gifsicle allège le résultat, si le réglage le demande.
-5. Le GIF est mis en place une fois entièrement écrit : un GIF existant n'est jamais remplacé par un fichier incomplet.
+2. En GIF, une première passe ffmpeg calcule une palette de 256 couleurs sur toute la vidéo, une seconde encode le GIF avec cette palette, puis gifsicle allège le résultat si le réglage le demande.
+3. En WebP animé et en WebM, une seule passe ffmpeg encode le fichier (libwebp, ou VP9 à qualité constante).
+4. Le fichier est mis en place une fois entièrement écrit : un fichier existant n'est jamais remplacé par un fichier incomplet, et une vidéo source n'est jamais écrasée.
 
 Plusieurs vidéos sont traitées en parallèle (jusqu'à 8, selon le processeur).
 

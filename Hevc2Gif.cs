@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// HEVC vers GIF : conversion par lot, glisser-déposer puis « Lancer ».
+// Hevc2Gif : conversion de vidéos en GIF, WebP animé ou WebM par lot, glisser-déposer puis « Lancer ».
 // Compilation : build.bat (csc du .NET Framework 4, C# 5). Dépend de ffmpeg, et de gifsicle pour l'allègement (facultatif).
 
 using System;
@@ -17,9 +17,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("HEVC vers GIF")]
-[assembly: System.Reflection.AssemblyProduct("HEVC vers GIF")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyTitle("Hevc2Gif")]
+[assembly: System.Reflection.AssemblyProduct("Hevc2Gif")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 namespace Hevc2Gif
 {
@@ -64,13 +64,16 @@ namespace Hevc2Gif
     class RunOptions
     {
         public int Width;            // 0 = largeur d'origine
-        public double Fps;
+        public double Fps;           // 0 = cadence d'origine
+        public int Format;           // index dans FormatLabels
+        public int Quality;          // index dans Presets
         public Preset Preset;
         public string OutputDir;     // null = à côté de chaque vidéo
         public bool Overwrite;
         public string Ffmpeg;
         public string Ffprobe;
         public string Gifsicle;      // null = pas de compression
+        public HashSet<string> Sources;  // toutes les vidéos de la liste, à ne jamais écraser
         public int Lossy;            // niveau --lossy de gifsicle, 0 = pas de compression
     }
 
@@ -90,8 +93,18 @@ namespace Hevc2Gif
         static readonly string[] CompressionLabels = { "Aucune", "Légère", "Moyenne", "Forte" };
         static readonly int[] CompressionLevels = { 0, 20, 40, 80 };
 
-        // Au-delà de 50 images/s, un GIF tombe sous 2 centièmes par image et les navigateurs le ralentissent.
-        static readonly string[] FpsChoices = { "50", "30", "25", "20", "15", "12", "10" };
+        // Formats de sortie. GIF et WebP sont des images animées (balise <img>), WebM est une vidéo (balise <video>).
+        const int FormatGif = 0, FormatWebp = 1, FormatWebm = 2;
+        static readonly string[] FormatLabels = { "GIF", "WebP animé", "WebM (vidéo)" };
+        static readonly string[] FormatExtensions = { ".gif", ".webp", ".webm" };
+        // Équivalents des trois niveaux de qualité hors GIF : qualité libwebp (plus haut = mieux), crf VP9 (plus bas = mieux).
+        static readonly int[] WebpQuality = { 90, 80, 65 };
+        static readonly int[] WebmCrf = { 24, 32, 40 };
+
+        // Au-delà de 50 images/s, un GIF tombe sous 2 centièmes par image et les navigateurs le ralentissent :
+        // « Originale » est donc plafonnée à 50 pour le GIF, et libre pour WebP et WebM.
+        const double GifMaxFps = 50;
+        static readonly string[] FpsChoices = { "Originale", "50", "30", "25", "20", "15", "12", "10" };
         static readonly string[] WidthChoices = { "Originale", "1920", "1280", "1000", "800", "640", "480", "320" };
 
         // Chaîne de conversion HDR (PQ / HLG) vers SDR, sans quoi les couleurs sortent délavées.
@@ -108,7 +121,7 @@ namespace Hevc2Gif
 
         ListView list;
         Label hint;
-        ComboBox widthBox, fpsBox, qualityBox, compressionBox;
+        ComboBox formatBox, widthBox, fpsBox, qualityBox, compressionBox;
         CheckBox overwriteBox;
         Label outputLabel, statusLabel;
         Button outputButton, outputResetButton, addButton, clearButton, goButton;
@@ -157,11 +170,11 @@ namespace Hevc2Gif
 
         void BuildUi()
         {
-            Text = "HEVC vers GIF";
+            Text = "Hevc2Gif";
             Font = new Font("Segoe UI", 9f);
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(820, 540);
+            ClientSize = new Size(920, 540);
             MinimumSize = new Size(640, 400);
             StartPosition = FormStartPosition.CenterScreen;
             AllowDrop = true;
@@ -177,7 +190,7 @@ namespace Hevc2Gif
             list.ShowItemToolTips = true;
             list.Columns.Add("Vidéo", 300);
             list.Columns.Add("Source", 90, HorizontalAlignment.Right);
-            list.Columns.Add("GIF", 90, HorizontalAlignment.Right);
+            list.Columns.Add("Résultat", 90, HorizontalAlignment.Right);
             list.Columns.Add("État", 240);
             list.DoubleClick += delegate { OpenSelected(); };
             list.Resize += delegate { FitColumns(); };
@@ -199,34 +212,38 @@ namespace Hevc2Gif
             list.Visible = false;
 
             // Ligne 1 : réglages
-            widthBox = NewCombo(WidthChoices, 96, true);
-            fpsBox = NewCombo(FpsChoices, 60, false);
+            formatBox = NewCombo(FormatLabels, 112, false);
+            formatBox.SelectedIndexChanged += delegate { UpdateCompressionAvailability(); };
+            widthBox = NewCombo(WidthChoices, 92, true);
+            fpsBox = NewCombo(FpsChoices, 92, false);
             qualityBox = new ComboBox();
             qualityBox.DropDownStyle = ComboBoxStyle.DropDownList;
             qualityBox.Width = 110;
             qualityBox.Items.AddRange(Presets);
-            qualityBox.Margin = new Padding(0, 3, 18, 3);
+            qualityBox.Margin = new Padding(0, 3, 14, 3);
 
             gifsiclePath = FindTool("gifsicle");
             compressionBox = new ComboBox();
             compressionBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            compressionBox.Width = 150;
-            compressionBox.Margin = new Padding(0, 3, 18, 3);
+            compressionBox.Width = 118;
+            compressionBox.Margin = new Padding(0, 3, 0, 3);
             if (gifsiclePath != null) compressionBox.Items.AddRange(CompressionLabels);
             else
             {
-                compressionBox.Items.Add("Aucune (gifsicle absent)");
+                compressionBox.Items.Add("gifsicle absent");
                 compressionBox.Enabled = false;
             }
 
             overwriteBox = new CheckBox();
-            overwriteBox.Text = "Remplacer les GIF existants";
+            overwriteBox.Text = "Remplacer les fichiers existants";
             overwriteBox.AutoSize = true;
             overwriteBox.Checked = true;
             overwriteBox.Margin = new Padding(12, 0, 6, 0);
             overwriteBox.Anchor = AnchorStyles.Right;
 
             var row1 = NewRow();
+            row1.Controls.Add(NewCaption("Format"));
+            row1.Controls.Add(formatBox);
             row1.Controls.Add(NewCaption("Largeur"));
             row1.Controls.Add(widthBox);
             row1.Controls.Add(NewCaption("Images/s"));
@@ -349,7 +366,7 @@ namespace Hevc2Gif
             box.DropDownStyle = editable ? ComboBoxStyle.DropDown : ComboBoxStyle.DropDownList;
             box.Width = width;
             box.Items.AddRange(items);
-            box.Margin = new Padding(0, 3, 18, 3);
+            box.Margin = new Padding(0, 3, 14, 3);
             return box;
         }
 
@@ -434,6 +451,11 @@ namespace Hevc2Gif
             }
         }
 
+        static bool IsWebm(string path)
+        {
+            return string.Equals(System.IO.Path.GetExtension(path), ".webm", StringComparison.OrdinalIgnoreCase);
+        }
+
         static bool IsVideo(string path)
         {
             string ext = System.IO.Path.GetExtension(path);
@@ -443,15 +465,24 @@ namespace Hevc2Gif
         void AddPaths(string[] paths)
         {
             var files = new List<string>();
-            int ignored = 0;
+            int ignored = 0, alreadyConverted = 0;
             foreach (string path in paths)
             {
                 try
                 {
                     if (Directory.Exists(path))
                     {
+                        var found = new List<string>();
                         foreach (string file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
-                            if (IsVideo(file)) files.Add(file);
+                            if (IsVideo(file)) found.Add(file);
+                        var originals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string file in found)
+                            if (!IsWebm(file)) originals.Add(System.IO.Path.ChangeExtension(file, null));
+                        foreach (string file in found)
+                        {
+                            if (IsWebm(file) && originals.Contains(System.IO.Path.ChangeExtension(file, null))) alreadyConverted++;
+                            else files.Add(file);
+                        }
                     }
                     else if (File.Exists(path))
                     {
@@ -486,6 +517,8 @@ namespace Hevc2Gif
             UpdateIdleStatus();
             if (ignored > 0)
                 statusLabel.Text += string.Format(Fr, " · {0} ignoré{1} (pas une vidéo)", ignored, ignored > 1 ? "s" : "");
+            if (alreadyConverted > 0)
+                statusLabel.Text += string.Format(Fr, " · {0} WebM déjà converti{1} laissé{1} de côté", alreadyConverted, alreadyConverted > 1 ? "s" : "");
         }
 
         void ShowListOrHint()
@@ -564,10 +597,11 @@ namespace Hevc2Gif
 
         void LoadSettings()
         {
-            widthBox.Text = "Originale";
+            string width = "Originale";
             fpsBox.SelectedItem = "25";
             qualityBox.SelectedIndex = 1;
             compressionBox.SelectedIndex = gifsiclePath != null ? 1 : 0;
+            formatBox.SelectedIndex = FormatGif;
             try
             {
                 if (File.Exists(SettingsPath()))
@@ -577,8 +611,13 @@ namespace Hevc2Gif
                         int eq = line.IndexOf('=');
                         if (eq <= 0) continue;
                         string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
-                        if (key == "largeur" && value.Length > 0) widthBox.Text = value;
+                        if (key == "largeur" && value.Length > 0) width = value;
                         else if (key == "ips" && fpsBox.Items.Contains(value)) fpsBox.SelectedItem = value;
+                        else if (key == "format")
+                        {
+                            int index;
+                            if (int.TryParse(value, out index) && index >= 0 && index < FormatLabels.Length) formatBox.SelectedIndex = index;
+                        }
                         else if (key == "qualite")
                         {
                             int index;
@@ -596,7 +635,17 @@ namespace Hevc2Gif
                 }
             }
             catch (Exception) { }
+            SetWidthText(width);
+            // Une largeur hors liste est perdue quand Windows crée la liste déroulante : on la remet à l'ouverture.
+            Load += delegate { SetWidthText(width); };
             UpdateOutputLabel();
+        }
+
+        void SetWidthText(string text)
+        {
+            int index = widthBox.Items.IndexOf(text);
+            widthBox.SelectedIndex = index;
+            if (index < 0) widthBox.Text = text;
         }
 
         void SaveSettings()
@@ -608,6 +657,7 @@ namespace Hevc2Gif
                 File.WriteAllLines(SettingsPath(), new string[] {
                     "largeur=" + widthBox.Text.Trim(),
                     "ips=" + fpsBox.SelectedItem,
+                    "format=" + formatBox.SelectedIndex.ToString(Inv),
                     "qualite=" + qualityBox.SelectedIndex.ToString(Inv),
                     "compression=" + compression,
                     "remplacer=" + (overwriteBox.Checked ? "1" : "0"),
@@ -621,7 +671,7 @@ namespace Hevc2Gif
         {
             using (var dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "Dossier où enregistrer les GIF";
+                dialog.Description = "Dossier où enregistrer les fichiers convertis";
                 if (outputDir != null) dialog.SelectedPath = outputDir;
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
@@ -799,13 +849,16 @@ namespace Hevc2Gif
                 widthBox.Focus();
                 return;
             }
-            options.Fps = double.Parse((string)fpsBox.SelectedItem, Inv);
+            options.Format = formatBox.SelectedIndex;
+            options.Fps = fpsBox.SelectedIndex == 0 ? 0 : double.Parse((string)fpsBox.SelectedItem, Inv);
+            options.Quality = qualityBox.SelectedIndex;
             options.Preset = (Preset)qualityBox.SelectedItem;
             options.OutputDir = outputDir;
             options.Overwrite = overwriteBox.Checked;
+            options.Sources = new HashSet<string>(known, StringComparer.OrdinalIgnoreCase);
             options.Ffmpeg = FindTool("ffmpeg");
             options.Ffprobe = FindTool("ffprobe");
-            options.Lossy = gifsiclePath != null ? CompressionLevels[compressionBox.SelectedIndex] : 0;
+            options.Lossy = gifsiclePath != null && options.Format == FormatGif ? CompressionLevels[compressionBox.SelectedIndex] : 0;
             options.Gifsicle = options.Lossy > 0 ? gifsiclePath : null;
             if (options.OutputDir != null)
             {
@@ -932,7 +985,7 @@ namespace Hevc2Gif
             }
             var text = new StringBuilder();
             if (cancel) text.Append("Arrêté · ");
-            text.AppendFormat(Fr, "{0} GIF créé{1} en {2:N1} s", ok, ok > 1 ? "s" : "", watch.Elapsed.TotalSeconds);
+            text.AppendFormat(Fr, "{0} fichier{1} créé{1} en {2:N1} s", ok, ok > 1 ? "s" : "", watch.Elapsed.TotalSeconds);
             if (ok > 0) text.AppendFormat(Fr, " · {0} → {1}", FormatSize(source), FormatSize(gif));
             if (failed > 0) text.AppendFormat(Fr, " · {0} erreur{1} (double-clic pour le détail)", failed, failed > 1 ? "s" : "");
             statusLabel.Text = text.ToString();
@@ -946,8 +999,15 @@ namespace Hevc2Gif
         {
             foreach (Control c in new Control[] { widthBox, fpsBox, qualityBox, overwriteBox, outputButton, addButton, clearButton })
                 c.Enabled = enabled;
-            compressionBox.Enabled = enabled && gifsiclePath != null;
+            formatBox.Enabled = enabled;
+            UpdateCompressionAvailability();
             outputResetButton.Enabled = enabled && outputDir != null;
+        }
+
+        // La compression gifsicle ne concerne que le GIF : la liste est grisée pour les autres formats.
+        void UpdateCompressionAvailability()
+        {
+            compressionBox.Enabled = !busy && gifsiclePath != null && formatBox.SelectedIndex == FormatGif;
         }
 
         // Résumé d'une erreur ffmpeg pour la colonne État ; le message complet reste en infobulle et au double-clic.
@@ -990,25 +1050,44 @@ namespace Hevc2Gif
             }
             if (probe.IndexOf("frame_rate", StringComparison.Ordinal) < 0) throw new Exception("Aucune piste vidéo lisible");
 
-            // 2. Chaîne de filtres commune aux deux passes
+            // 2. Chaîne de filtres commune à tous les formats
             var chain = new List<string>();
             if (transfer == "smpte2084" || transfer == "arib-std-b67") chain.Add(HdrToSdr);
-            // Jamais plus d'images que la source n'en contient.
-            if (sourceFps > 0 && sourceFps < options.Fps - 0.01) chain.Add("fps=" + sourceFpsText);
-            else chain.Add("fps=" + options.Fps.ToString("0.###", Inv));
+            // Cadence demandée (0 = d'origine), plafonnée pour le GIF, et jamais plus d'images que la source n'en contient.
+            double wanted = options.Fps > 0 ? options.Fps : double.MaxValue;
+            if (options.Format == FormatGif) wanted = Math.Min(wanted, GifMaxFps);
+            if (sourceFps > 0 && sourceFps < wanted - 0.01) chain.Add("fps=" + sourceFpsText);
+            else if (wanted < double.MaxValue) chain.Add("fps=" + wanted.ToString("0.###", Inv));
             // Jamais d'agrandissement : min(largeur demandée, largeur source).
             if (options.Width > 0) chain.Add("scale=w='min(" + options.Width.ToString(Inv) + ",iw)':h=-1:flags=lanczos");
+            // VP9 en 4:2:0 exige des dimensions paires : on rogne au plus un pixel.
+            if (options.Format == FormatWebm) chain.Add("crop=trunc(iw/2)*2:trunc(ih/2)*2");
+            if (chain.Count == 0) chain.Add("null");
             string filters = string.Join(",", chain.ToArray());
 
             string target = ReserveOutput(job, options);
             string folder = System.IO.Path.GetDirectoryName(target);
             string id = Guid.NewGuid().ToString("N");
             string palette = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "hevc2gif-" + id + ".png");
-            string partial = System.IO.Path.Combine(folder, "." + id + ".gif.part");
-            string compressed = System.IO.Path.Combine(folder, "." + id + ".gif.part2");
+            string partial = System.IO.Path.Combine(folder, "." + id + ".part");
+            string compressed = System.IO.Path.Combine(folder, "." + id + ".part2");
 
             try
             {
+                if (options.Format == FormatWebp)
+                {
+                    // WebP animé : une seule passe, couleurs complètes, directement depuis la vidéo source.
+                    Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -an -sn -vf \"" + filters + "\" -c:v libwebp_anim -lossless 0 -q:v "
+                        + WebpQuality[options.Quality].ToString(Inv) + " -compression_level 4 -loop 0 -pix_fmt yuv420p -f webp " + Quote(partial), false);
+                }
+                else if (options.Format == FormatWebm)
+                {
+                    // WebM VP9 : une seule passe à qualité constante, directement depuis la vidéo source, sans le son.
+                    Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -an -sn -vf \"" + filters + "\" -c:v libvpx-vp9 -crf "
+                        + WebmCrf[options.Quality].ToString(Inv) + " -b:v 0 -row-mt 1 -cpu-used 2 -pix_fmt yuv420p -f webm " + Quote(partial), false);
+                }
+                else
+                {
                 // 3. Passe 1 : palette de 256 couleurs calculée sur toute la vidéo
                 Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -an -sn -vf \"" + filters + ",palettegen=" + options.Preset.PaletteGen
                     + "\" -frames:v 1 -update 1 " + Quote(palette), false);
@@ -1017,10 +1096,11 @@ namespace Hevc2Gif
                 // 4. Passe 2 : encodage du GIF avec cette palette, dans un fichier provisoire
                 Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -i " + Quote(palette) + " -an -sn -filter_complex \"[0:v]" + filters
                     + "[x];[x][1:v]paletteuse=" + options.Preset.PaletteUse + "\" -loop 0 -f gif " + Quote(partial), false);
+                }
                 if (cancel) throw new Exception("Arrêté");
 
                 long size = new FileInfo(partial).Length;
-                if (size == 0) throw new Exception("GIF vide");
+                if (size == 0) throw new Exception("Fichier de sortie vide");
 
                 // 5. Compression gifsicle, par l'entrée et la sortie standard : aucun chemin à lui passer, donc aucun
                 //    souci d'accents. Si elle échoue ou n'allège rien, on garde le GIF de ffmpeg.
@@ -1044,7 +1124,7 @@ namespace Hevc2Gif
                     }
                 }
 
-                // 6. Le GIF existant n'est remplacé qu'une fois le nouveau entièrement écrit
+                // 6. Le fichier existant n'est remplacé qu'une fois le nouveau entièrement écrit
                 if (File.Exists(target)) File.Delete(target);
                 File.Move(partial, target);
                 job.GifPath = target;
@@ -1067,8 +1147,11 @@ namespace Hevc2Gif
             {
                 for (int n = 1; ; n++)
                 {
-                    string candidate = System.IO.Path.Combine(folder, n == 1 ? name + ".gif" : name + " (" + n.ToString(Inv) + ").gif");
+                    string extension = FormatExtensions[options.Format];
+                    string candidate = System.IO.Path.Combine(folder, n == 1 ? name + extension : name + " (" + n.ToString(Inv) + ")" + extension);
                     if (reservedOutputs.Contains(candidate)) continue;
+                    // Une vidéo .webm convertie en WebM viserait son propre fichier : on prend alors le nom suivant.
+                    if (options.Sources.Contains(candidate)) continue;
                     if (!options.Overwrite && File.Exists(candidate)) continue;
                     reservedOutputs.Add(candidate);
                     return candidate;
