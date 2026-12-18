@@ -6,6 +6,12 @@ Pensé pour de courtes vidéos HEVC (captures d'écran, animations d'interface),
 
 ![Fenêtre de Hevc2Gif](apercu.png)
 
+## Téléchargement
+
+Prendre `Hevc2Gif-x.y.z.zip` sur la page des [releases](https://github.com/DweEroz/hevc2gif/releases/latest) et l'extraire dans un dossier. L'archive contient `Hevc2Gif.exe` et gifsicle ; seul ffmpeg reste à installer (voir Prérequis).
+
+L'exécutable n'est pas signé : au premier lancement, Windows peut afficher un avertissement SmartScreen.
+
 ## Utilisation
 
 1. Lancer `Hevc2Gif.exe`.
@@ -39,11 +45,17 @@ Ces chiffres dépendent beaucoup du contenu : une vidéo filmée ou très détai
 
 - Windows 10 ou 11 (le .NET Framework 4 est déjà présent).
 - [ffmpeg](https://ffmpeg.org/), dans le `PATH` ou posé à côté de l'exécutable. Le plus simple : `winget install Gyan.FFmpeg`.
-- [gifsicle](https://www.lcdf.org/gifsicle/), facultatif, pour le réglage « Compression ». Télécharger le [portage Windows](https://eternallybored.org/misc/gifsicle/) et poser `gifsicle.exe` à côté de `Hevc2Gif.exe`. Sans lui, le réglage est simplement désactivé.
+- [gifsicle](https://www.lcdf.org/gifsicle/), facultatif, pour le réglage « Compression ». Il est fourni dans l'archive des releases. En compilant soi-même, télécharger le [portage Windows](https://eternallybored.org/misc/gifsicle/) et poser `gifsicle.exe` à côté de `Hevc2Gif.exe`. Sans lui, le réglage est simplement désactivé.
 
 ## Compilation
 
 Double-cliquer sur `build.bat`. Il utilise le compilateur C# fourni avec Windows : rien à installer.
+
+Pour assembler l'archive d'une release (exécutable, gifsicle, licences), avec `gifsicle.exe` posé à la racine du dépôt :
+
+```
+powershell -ExecutionPolicy Bypass -File dist\package.ps1 -Version 1.0.0
+```
 
 ## Fonctionnement
 
@@ -61,4 +73,6 @@ Plusieurs vidéos sont traitées en parallèle (jusqu'à 8, selon le processeur)
 
 [Mozilla Public License 2.0](LICENSE).
 
-ffmpeg et gifsicle sont des outils tiers, non distribués dans ce dépôt, chacun sous sa propre licence.
+ffmpeg et gifsicle sont des outils tiers, chacun sous sa propre licence. Aucun binaire n'est versionné dans ce dépôt.
+
+L'archive des releases contient gifsicle, sous [GNU General Public License version 2](dist/gifsicle-LICENCE.txt) ; son code source est joint à chaque release. Hevc2Gif le lance comme un programme séparé.

@@ -2,3 +2,6 @@
 *.exe
 # Réglages locaux de l'utilisateur
 Hevc2Gif.ini
+# Archives de release assemblées par dist/package.ps1
+dist/*.zip
+dist/stage/

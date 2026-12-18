@@ -1,0 +1,46 @@
+Hevc2Gif
+========
+
+Convertit des vidéos en GIF par lot : glisser les fichiers ou les dossiers
+dans la fenêtre, puis cliquer sur « Lancer ».
+
+Mode d'emploi complet : https://github.com/DweEroz/hevc2gif
+
+
+Avant le premier lancement
+--------------------------
+
+1. Extraire toute l'archive dans un dossier (gifsicle.exe doit rester à côté
+   de Hevc2Gif.exe).
+2. Installer ffmpeg s'il n'est pas déjà présent, par exemple avec la commande
+   « winget install Gyan.FFmpeg ».
+3. Lancer Hevc2Gif.exe.
+
+Hevc2Gif.exe n'est pas signé : au premier lancement, Windows peut afficher un
+avertissement SmartScreen (« Informations complémentaires », puis « Exécuter
+quand même »).
+
+
+Licences
+--------
+
+Hevc2Gif est distribué sous licence Mozilla Public License 2.0 : voir
+LICENSE.txt. Son code source est sur https://github.com/DweEroz/hevc2gif.
+
+Cette archive contient aussi gifsicle 1.97, un logiciel distinct :
+
+  Gifsicle, copyright (C) 1997-2025 Eddie Kohler
+  https://www.lcdf.org/gifsicle/
+
+gifsicle.exe est le portage Windows 64 bits, non modifié, de Jernej Simončič
+(https://eternallybored.org/misc/gifsicle/). Il est distribué sous licence
+GNU General Public License version 2 : voir gifsicle-LICENCE.txt.
+
+Le code source correspondant, gifsicle-1.97.tar.gz, est fourni sur la même
+page de téléchargement que cette archive :
+https://github.com/DweEroz/hevc2gif/releases
+
+Hevc2Gif lance gifsicle comme un programme séparé ; les deux logiciels
+gardent chacun leur licence.
+
+ffmpeg n'est pas inclus.
