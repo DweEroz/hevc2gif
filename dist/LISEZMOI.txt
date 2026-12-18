@@ -7,6 +7,8 @@ fichiers ou les dossiers dans la fenêtre, choisir le format, puis cliquer sur
 
 Mode d'emploi complet : https://github.com/DweEroz/hevc2gif
 
+(English version: README.txt)
+
 
 Avant le premier lancement
 --------------------------
@@ -20,6 +22,9 @@ Avant le premier lancement
 Hevc2Gif.exe n'est pas signé : au premier lancement, Windows peut afficher un
 avertissement SmartScreen (« Informations complémentaires », puis « Exécuter
 quand même »).
+
+L'interface est en français quand Windows est en français, en anglais sinon.
+Pour forcer une langue : Hevc2Gif.exe --lang fr (ou --lang en).
 
 
 Licences

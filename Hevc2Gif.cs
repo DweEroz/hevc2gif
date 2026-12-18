@@ -19,7 +19,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Hevc2Gif")]
 [assembly: System.Reflection.AssemblyProduct("Hevc2Gif")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 
 namespace Hevc2Gif
 {
@@ -31,11 +31,28 @@ namespace Hevc2Gif
         [STAThread]
         static void Main(string[] args)
         {
+            for (int i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "--lang") Lang.French = args[i + 1].StartsWith("fr", StringComparison.OrdinalIgnoreCase);
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm(args));
         }
+    }
+
+    // Langue de l'interface : français si Windows est en français, anglais sinon.
+    // « --lang fr » ou « --lang en » sur la ligne de commande force le choix.
+    static class Lang
+    {
+        public static bool French = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr";
+
+        public static string T(string french, string english) { return French ? french : english; }
+
+        // Format des nombres : 1,46 Mo en français, 1.46 MB en anglais.
+        public static CultureInfo Culture { get { return CultureInfo.GetCultureInfo(French ? "fr-FR" : "en-US"); } }
+
+        // Marque du pluriel : « 0 fichier » en français, « 0 files » en anglais.
+        public static string S(int count) { return (French ? count > 1 : count != 1) ? "s" : ""; }
     }
 
     enum JobState { Pending, Running, Done, Failed }
@@ -83,19 +100,23 @@ namespace Hevc2Gif
             ".mp4", ".mov", ".mkv", ".m4v", ".webm", ".avi", ".ts", ".mts", ".m2ts", ".wmv", ".hevc", ".h265", ".265"
         };
 
-        static readonly Preset[] Presets = {
-            new Preset("Maximale", "stats_mode=full", "dither=sierra2_4a:diff_mode=rectangle"),
-            new Preset("Équilibrée", "stats_mode=diff", "dither=bayer:bayer_scale=5:diff_mode=rectangle"),
-            new Preset("Légère", "stats_mode=diff", "dither=none:diff_mode=rectangle")
+        // Les libellés dépendent de la langue, fixée dans Main avant la création de la fenêtre :
+        // ce sont donc des champs d'instance, pas des champs statiques.
+        readonly Preset[] Presets = {
+            new Preset(Lang.T("Maximale", "Maximum"), "stats_mode=full", "dither=sierra2_4a:diff_mode=rectangle"),
+            new Preset(Lang.T("Équilibrée", "Balanced"), "stats_mode=diff", "dither=bayer:bayer_scale=5:diff_mode=rectangle"),
+            new Preset(Lang.T("Légère", "Smallest"), "stats_mode=diff", "dither=none:diff_mode=rectangle")
         };
 
         // Compression gifsicle (--lossy) : à 20 le rendu reste propre, au-delà des traînées apparaissent sur les fonds unis.
-        static readonly string[] CompressionLabels = { "Aucune", "Légère", "Moyenne", "Forte" };
+        readonly string[] CompressionLabels = {
+            Lang.T("Aucune", "None"), Lang.T("Légère", "Light"), Lang.T("Moyenne", "Medium"), Lang.T("Forte", "Strong")
+        };
         static readonly int[] CompressionLevels = { 0, 20, 40, 80 };
 
         // Formats de sortie. GIF et WebP sont des images animées (balise <img>), WebM est une vidéo (balise <video>).
         const int FormatGif = 0, FormatWebp = 1, FormatWebm = 2;
-        static readonly string[] FormatLabels = { "GIF", "WebP animé", "WebM (vidéo)" };
+        readonly string[] FormatLabels = { "GIF", Lang.T("WebP animé", "Animated WebP"), Lang.T("WebM (vidéo)", "WebM (video)") };
         static readonly string[] FormatExtensions = { ".gif", ".webp", ".webm" };
         // Équivalents des trois niveaux de qualité hors GIF : qualité libwebp (plus haut = mieux), crf VP9 (plus bas = mieux).
         static readonly int[] WebpQuality = { 90, 80, 65 };
@@ -104,13 +125,23 @@ namespace Hevc2Gif
         // Au-delà de 50 images/s, un GIF tombe sous 2 centièmes par image et les navigateurs le ralentissent :
         // « Originale » est donc plafonnée à 50 pour le GIF, et libre pour WebP et WebM.
         const double GifMaxFps = 50;
-        static readonly string[] FpsChoices = { "Originale", "50", "30", "25", "20", "15", "12", "10" };
-        static readonly string[] WidthChoices = { "Originale", "1920", "1280", "1000", "800", "640", "480", "320" };
+        readonly string[] FpsChoices = { Original, "50", "30", "25", "20", "15", "12", "10" };
+        readonly string[] WidthChoices = { Original, "1920", "1280", "1000", "800", "640", "480", "320" };
+
+        static string Original { get { return Lang.T("Originale", "Original"); } }
+        static string Waiting { get { return Lang.T("En attente", "Queued"); } }
+        static string Stopped { get { return Lang.T("Arrêté", "Stopped"); } }
+        static string Converting { get { return Lang.T("Conversion…", "Converting…"); } }
+
+        // « Originale » ou « Original », quelle que soit la langue dans laquelle le réglage a été enregistré.
+        static bool IsOriginal(string text)
+        {
+            return text.StartsWith("orig", StringComparison.OrdinalIgnoreCase);
+        }
 
         // Chaîne de conversion HDR (PQ / HLG) vers SDR, sans quoi les couleurs sortent délavées.
         const string HdrToSdr = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 
-        static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         readonly List<Job> jobs = new List<Job>();
@@ -150,6 +181,7 @@ namespace Hevc2Gif
                 if (args[i] == "--go") autoStart = true;
                 else if (args[i] == "--simuler-ffmpeg-absent") simulateMissingFfmpeg = true;
                 else if (args[i] == "--shot" && i + 1 < args.Length) shotPath = args[++i];
+                else if (args[i] == "--lang" && i + 1 < args.Length) i++;   // déjà lu dans Main
                 else startFiles.Add(args[i]);
             }
 
@@ -188,15 +220,16 @@ namespace Hevc2Gif
             list.BorderStyle = BorderStyle.None;
             list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             list.ShowItemToolTips = true;
-            list.Columns.Add("Vidéo", 300);
+            list.Columns.Add(Lang.T("Vidéo", "Video"), 300);
             list.Columns.Add("Source", 90, HorizontalAlignment.Right);
-            list.Columns.Add("Résultat", 90, HorizontalAlignment.Right);
-            list.Columns.Add("État", 240);
+            list.Columns.Add(Lang.T("Résultat", "Result"), 90, HorizontalAlignment.Right);
+            list.Columns.Add(Lang.T("État", "Status"), 240);
             list.DoubleClick += delegate { OpenSelected(); };
             list.Resize += delegate { FitColumns(); };
 
             hint = new Label();
-            hint.Text = "Glisse tes vidéos ou tes dossiers ici\r\n(ou clique pour en choisir)";
+            hint.Text = Lang.T("Glisse tes vidéos ou tes dossiers ici\r\n(ou clique pour en choisir)",
+                "Drop your videos or folders here\r\n(or click to choose some)");
             hint.TextAlign = ContentAlignment.MiddleCenter;
             hint.ForeColor = SystemColors.GrayText;
             hint.BackColor = SystemColors.Window;
@@ -230,12 +263,12 @@ namespace Hevc2Gif
             if (gifsiclePath != null) compressionBox.Items.AddRange(CompressionLabels);
             else
             {
-                compressionBox.Items.Add("gifsicle absent");
+                compressionBox.Items.Add(Lang.T("gifsicle absent", "gifsicle missing"));
                 compressionBox.Enabled = false;
             }
 
             overwriteBox = new CheckBox();
-            overwriteBox.Text = "Remplacer les fichiers existants";
+            overwriteBox.Text = Lang.T("Remplacer les fichiers existants", "Overwrite existing files");
             overwriteBox.AutoSize = true;
             overwriteBox.Checked = true;
             overwriteBox.Margin = new Padding(12, 0, 6, 0);
@@ -244,11 +277,11 @@ namespace Hevc2Gif
             var row1 = NewRow();
             row1.Controls.Add(NewCaption("Format"));
             row1.Controls.Add(formatBox);
-            row1.Controls.Add(NewCaption("Largeur"));
+            row1.Controls.Add(NewCaption(Lang.T("Largeur", "Width")));
             row1.Controls.Add(widthBox);
-            row1.Controls.Add(NewCaption("Images/s"));
+            row1.Controls.Add(NewCaption(Lang.T("Images/s", "Frames/s")));
             row1.Controls.Add(fpsBox);
-            row1.Controls.Add(NewCaption("Qualité"));
+            row1.Controls.Add(NewCaption(Lang.T("Qualité", "Quality")));
             row1.Controls.Add(qualityBox);
             row1.Controls.Add(NewCaption("Compression"));
             row1.Controls.Add(compressionBox);
@@ -260,9 +293,9 @@ namespace Hevc2Gif
             outputLabel.TextAlign = ContentAlignment.MiddleLeft;
             outputLabel.Dock = DockStyle.Fill;
 
-            outputButton = NewButton("Choisir…");
+            outputButton = NewButton(Lang.T("Choisir…", "Browse…"));
             outputButton.Click += delegate { ChooseOutput(); };
-            outputResetButton = NewButton("À côté des vidéos");
+            outputResetButton = NewButton(Lang.T("À côté des vidéos", "Next to the videos"));
             outputResetButton.Click += delegate { outputDir = null; UpdateOutputLabel(); };
 
             var row2 = new TableLayoutPanel();
@@ -274,7 +307,7 @@ namespace Hevc2Gif
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row2.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var outCaption = NewCaption("Sortie");
+            var outCaption = NewCaption(Lang.T("Sortie", "Output"));
             outCaption.Margin = new Padding(0, 0, 6, 0);
             outCaption.Anchor = AnchorStyles.Left;
             row2.Controls.Add(outCaption, 0, 0);
@@ -290,11 +323,11 @@ namespace Hevc2Gif
             statusLabel.TextAlign = ContentAlignment.MiddleLeft;
             statusLabel.Dock = DockStyle.Fill;
 
-            addButton = NewButton("Ajouter…");
+            addButton = NewButton(Lang.T("Ajouter…", "Add…"));
             addButton.Click += delegate { Browse(); };
-            clearButton = NewButton("Vider la liste");
+            clearButton = NewButton(Lang.T("Vider la liste", "Clear list"));
             clearButton.Click += delegate { ClearList(); };
-            goButton = NewButton("Lancer");
+            goButton = NewButton(Lang.T("Lancer", "Start"));
             goButton.Font = new Font(Font, FontStyle.Bold);
             goButton.MinimumSize = new Size(130, 34);
             goButton.Click += delegate { if (busy) Stop(); else Start(); };
@@ -445,8 +478,8 @@ namespace Hevc2Gif
             using (var dialog = new OpenFileDialog())
             {
                 dialog.Multiselect = true;
-                dialog.Title = "Vidéos à convertir";
-                dialog.Filter = "Vidéos|*" + string.Join(";*", VideoExtensions) + "|Tous les fichiers|*.*";
+                dialog.Title = Lang.T("Vidéos à convertir", "Videos to convert");
+                dialog.Filter = Lang.T("Vidéos", "Videos") + "|*" + string.Join(";*", VideoExtensions) + "|" + Lang.T("Tous les fichiers", "All files") + "|*.*";
                 if (dialog.ShowDialog(this) == DialogResult.OK) AddPaths(dialog.FileNames);
             }
         }
@@ -504,7 +537,7 @@ namespace Hevc2Gif
                 var item = new ListViewItem(System.IO.Path.GetFileName(full));
                 item.SubItems.Add(FormatSize(job.SourceSize));
                 item.SubItems.Add("");
-                item.SubItems.Add("En attente");
+                item.SubItems.Add(Waiting);
                 item.ToolTipText = full;
                 item.Tag = job;
                 job.Item = item;
@@ -516,9 +549,10 @@ namespace Hevc2Gif
             FitColumns();
             UpdateIdleStatus();
             if (ignored > 0)
-                statusLabel.Text += string.Format(Fr, " · {0} ignoré{1} (pas une vidéo)", ignored, ignored > 1 ? "s" : "");
+                statusLabel.Text += string.Format(Lang.Culture, Lang.T(" · {0} ignoré{1} (pas une vidéo)", " · {0} skipped (not a video)"), ignored, Lang.S(ignored));
             if (alreadyConverted > 0)
-                statusLabel.Text += string.Format(Fr, " · {0} WebM déjà converti{1} laissé{1} de côté", alreadyConverted, alreadyConverted > 1 ? "s" : "");
+                statusLabel.Text += string.Format(Lang.Culture, Lang.T(" · {0} WebM déjà converti{1} laissé{1} de côté", " · {0} already converted WebM skipped"),
+                    alreadyConverted, Lang.S(alreadyConverted));
         }
 
         void ShowListOrHint()
@@ -568,8 +602,8 @@ namespace Hevc2Gif
         void UpdateIdleStatus()
         {
             if (busy) return;
-            if (jobs.Count == 0) statusLabel.Text = "Aucune vidéo";
-            else statusLabel.Text = string.Format(Fr, "{0} vidéo{1} · {2}", jobs.Count, jobs.Count > 1 ? "s" : "", FormatSize(TotalSource()));
+            if (jobs.Count == 0) statusLabel.Text = Lang.T("Aucune vidéo", "No videos");
+            else statusLabel.Text = string.Format(Lang.Culture, Lang.T("{0} vidéo{1} · {2}", "{0} video{1} · {2}"), jobs.Count, Lang.S(jobs.Count), FormatSize(TotalSource()));
             goButton.Enabled = jobs.Count > 0 && !installing;
             clearButton.Enabled = jobs.Count > 0;
         }
@@ -584,8 +618,8 @@ namespace Hevc2Gif
         static string FormatSize(long bytes)
         {
             if (bytes <= 0) return "";
-            if (bytes < 1024 * 1024) return string.Format(Fr, "{0:N0} Ko", Math.Max(1, bytes / 1024.0));
-            return string.Format(Fr, "{0:N2} Mo", bytes / (1024.0 * 1024.0));
+            if (bytes < 1024 * 1024) return string.Format(Lang.Culture, Lang.T("{0:N0} Ko", "{0:N0} KB"), Math.Max(1, bytes / 1024.0));
+            return string.Format(Lang.Culture, Lang.T("{0:N2} Mo", "{0:N2} MB"), bytes / (1024.0 * 1024.0));
         }
 
         // ---------------------------------------------------------------- réglages
@@ -597,7 +631,7 @@ namespace Hevc2Gif
 
         void LoadSettings()
         {
-            string width = "Originale";
+            string width = Original;
             fpsBox.SelectedItem = "25";
             qualityBox.SelectedIndex = 1;
             compressionBox.SelectedIndex = gifsiclePath != null ? 1 : 0;
@@ -611,7 +645,8 @@ namespace Hevc2Gif
                         int eq = line.IndexOf('=');
                         if (eq <= 0) continue;
                         string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
-                        if (key == "largeur" && value.Length > 0) width = value;
+                        if (key == "largeur" && value.Length > 0) width = IsOriginal(value) ? Original : value;
+                        else if (key == "ips" && IsOriginal(value)) fpsBox.SelectedIndex = 0;
                         else if (key == "ips" && fpsBox.Items.Contains(value)) fpsBox.SelectedItem = value;
                         else if (key == "format")
                         {
@@ -671,7 +706,7 @@ namespace Hevc2Gif
         {
             using (var dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "Dossier où enregistrer les fichiers convertis";
+                dialog.Description = Lang.T("Dossier où enregistrer les fichiers convertis", "Folder where the converted files are saved");
                 if (outputDir != null) dialog.SelectedPath = outputDir;
                 if (dialog.ShowDialog(this) == DialogResult.OK)
                 {
@@ -683,7 +718,7 @@ namespace Hevc2Gif
 
         void UpdateOutputLabel()
         {
-            outputLabel.Text = outputDir ?? "À côté de chaque vidéo";
+            outputLabel.Text = outputDir ?? Lang.T("À côté de chaque vidéo", "Next to each video");
             outputResetButton.Enabled = outputDir != null;
         }
 
@@ -691,7 +726,7 @@ namespace Hevc2Gif
         int ParseWidth()
         {
             string text = widthBox.Text.Trim();
-            if (text.Length == 0 || text.StartsWith("orig", StringComparison.OrdinalIgnoreCase)) return 0;
+            if (text.Length == 0 || IsOriginal(text)) return 0;
             int width;
             if (!int.TryParse(text.Replace("px", "").Trim(), NumberStyles.Integer, Inv, out width)) return -1;
             if (width == 0) return 0;
@@ -745,23 +780,32 @@ namespace Hevc2Gif
             if (FindTool("ffmpeg") != null && FindTool("ffprobe") != null) return true;
             if (installing) return false;
 
+            string needed = Lang.T("Hevc2Gif a besoin de ffmpeg pour convertir les vidéos, et il n'est pas installé sur ce PC.",
+                "Hevc2Gif needs ffmpeg to convert videos, and it is not installed on this PC.");
             if (FindWinget() == null)
             {
-                ShowManualInstall("Hevc2Gif a besoin de ffmpeg pour convertir les vidéos, et il n'est pas installé sur ce PC.");
+                ShowManualInstall(needed);
                 return false;
             }
             DialogResult answer = MessageBox.Show(this,
-                "Hevc2Gif a besoin de ffmpeg pour convertir les vidéos, et il n'est pas installé sur ce PC.\r\n\r\n"
-                + "L'installer maintenant ?\r\n\r\n"
-                + "Une fenêtre de commande va s'ouvrir le temps du téléchargement (winget install Gyan.FFmpeg), puis se refermer toute seule.",
-                "ffmpeg manquant", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                needed + "\r\n\r\n"
+                + Lang.T("L'installer maintenant ?", "Install it now?") + "\r\n\r\n"
+                + Lang.T("Une fenêtre de commande va s'ouvrir le temps du téléchargement (winget install Gyan.FFmpeg), puis se refermer toute seule.",
+                    "A command window will open while it downloads (winget install Gyan.FFmpeg), then close by itself."),
+                FfmpegMissingTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer != DialogResult.Yes)
             {
-                statusLabel.Text = "ffmpeg manquant : conversion impossible pour l'instant";
+                statusLabel.Text = FfmpegMissingStatus;
                 return false;
             }
             InstallFfmpeg(thenStart);
             return false;
+        }
+
+        static string FfmpegMissingTitle { get { return Lang.T("ffmpeg manquant", "ffmpeg missing"); } }
+        static string FfmpegMissingStatus
+        {
+            get { return Lang.T("ffmpeg manquant : conversion impossible pour l'instant", "ffmpeg missing: nothing can be converted for now"); }
         }
 
         static string FindWinget()
@@ -786,12 +830,13 @@ namespace Hevc2Gif
         {
             installing = true;
             goButton.Enabled = false;
-            statusLabel.Text = "Installation de ffmpeg en cours…";
+            statusLabel.Text = Lang.T("Installation de ffmpeg en cours…", "Installing ffmpeg…");
 
             // --no-upgrade : on installe ce qui manque, on ne met jamais à jour un ffmpeg déjà présent.
             // En cas d'échec la fenêtre reste ouverte (pause) pour laisser lire le message de winget.
             var info = new ProcessStartInfo("cmd.exe",
-                "/c title Installation de ffmpeg & winget install --id Gyan.FFmpeg --exact --source winget --no-upgrade || pause");
+                "/c title " + Lang.T("Installation de ffmpeg", "Installing ffmpeg")
+                + " & winget install --id Gyan.FFmpeg --exact --source winget --no-upgrade || pause");
             info.UseShellExecute = true;
 
             Task.Factory.StartNew(delegate()
@@ -814,24 +859,28 @@ namespace Hevc2Gif
             UpdateIdleStatus();
             if (FindTool("ffmpeg") != null && FindTool("ffprobe") != null)
             {
-                statusLabel.Text = "ffmpeg est installé";
+                statusLabel.Text = Lang.T("ffmpeg est installé", "ffmpeg is installed");
                 Activate();
                 if (thenStart) Start();
             }
             else
             {
-                statusLabel.Text = "ffmpeg manquant : conversion impossible pour l'instant";
-                ShowManualInstall("L'installation de ffmpeg n'a pas abouti.");
+                statusLabel.Text = FfmpegMissingStatus;
+                ShowManualInstall(Lang.T("L'installation de ffmpeg n'a pas abouti.", "The ffmpeg installation did not complete."));
             }
         }
 
         void ShowManualInstall(string reason)
         {
             MessageBox.Show(this,
-                reason + "\r\n\r\nPour l'installer à la main, au choix :\r\n"
-                + "- ouvrir un terminal et lancer « winget install Gyan.FFmpeg » ;\r\n"
-                + "- télécharger ffmpeg sur https://www.gyan.dev/ffmpeg/builds/ et poser ffmpeg.exe et ffprobe.exe à côté de Hevc2Gif.exe.",
-                "ffmpeg manquant", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                reason + "\r\n\r\n" + Lang.T(
+                    "Pour l'installer à la main, au choix :\r\n"
+                    + "- ouvrir un terminal et lancer « winget install Gyan.FFmpeg » ;\r\n"
+                    + "- télécharger ffmpeg sur https://www.gyan.dev/ffmpeg/builds/ et poser ffmpeg.exe et ffprobe.exe à côté de Hevc2Gif.exe.",
+                    "To install it by hand, either:\r\n"
+                    + "- open a terminal and run \"winget install Gyan.FFmpeg\";\r\n"
+                    + "- download ffmpeg from https://www.gyan.dev/ffmpeg/builds/ and put ffmpeg.exe and ffprobe.exe next to Hevc2Gif.exe."),
+                FfmpegMissingTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // ---------------------------------------------------------------- conversion
@@ -845,7 +894,8 @@ namespace Hevc2Gif
             options.Width = ParseWidth();
             if (options.Width < 0)
             {
-                MessageBox.Show(this, "Largeur invalide : saisis un nombre de pixels (par exemple 800) ou « Originale ».", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, Lang.T("Largeur invalide : saisis un nombre de pixels (par exemple 800) ou « Originale ».",
+                    "Invalid width: enter a number of pixels (for example 800) or \"Original\"."), Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 widthBox.Focus();
                 return;
             }
@@ -865,7 +915,8 @@ namespace Hevc2Gif
                 try { Directory.CreateDirectory(options.OutputDir); }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "Dossier de sortie inutilisable :\r\n" + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(this, Lang.T("Dossier de sortie inutilisable :", "The output folder cannot be used:") + "\r\n" + ex.Message,
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
             }
@@ -881,7 +932,7 @@ namespace Hevc2Gif
                 job.GifSize = 0;
                 job.GifPath = null;
                 job.Item.SubItems[2].Text = "";
-                job.Item.SubItems[3].Text = "En attente";
+                job.Item.SubItems[3].Text = Waiting;
                 job.Item.ForeColor = SystemColors.WindowText;
             }
 
@@ -894,8 +945,8 @@ namespace Hevc2Gif
             progress.Maximum = totalCount;
             progress.Value = 0;
             SetControlsEnabled(false);
-            goButton.Text = "Arrêter";
-            statusLabel.Text = string.Format(Fr, "Conversion… 0 / {0}", totalCount);
+            goButton.Text = Lang.T("Arrêter", "Stop");
+            statusLabel.Text = string.Format(Lang.Culture, Converting + " 0 / {0}", totalCount);
             watch = Stopwatch.StartNew();
 
             // Palette et tramage ne sont pas multi-threadés dans ffmpeg : le gain vient de plusieurs fichiers en parallèle.
@@ -909,7 +960,7 @@ namespace Hevc2Gif
                 {
                     if (cancel) return;
                     job.State = JobState.Running;
-                    Post(delegate { job.Item.SubItems[3].Text = "Conversion…"; });
+                    Post(delegate { job.Item.SubItems[3].Text = Converting; });
                     try
                     {
                         Convert(job, options);
@@ -934,7 +985,7 @@ namespace Hevc2Gif
         {
             cancel = true;
             goButton.Enabled = false;
-            statusLabel.Text = "Arrêt…";
+            statusLabel.Text = Lang.T("Arrêt…", "Stopping…");
             lock (sync)
             {
                 foreach (Process process in running)
@@ -949,22 +1000,22 @@ namespace Hevc2Gif
             if (job.State == JobState.Done)
             {
                 job.Item.SubItems[2].Text = FormatSize(job.GifSize);
-                job.Item.SubItems[3].Text = "Terminé";
+                job.Item.SubItems[3].Text = Lang.T("Terminé", "Done");
                 job.Item.ToolTipText = job.GifPath;
             }
             else if (job.State == JobState.Failed)
             {
-                job.Item.SubItems[3].Text = "Erreur : " + ShortError(job);
+                job.Item.SubItems[3].Text = Lang.T("Erreur : ", "Error: ") + ShortError(job);
                 job.Item.ForeColor = Color.FromArgb(176, 0, 32);
                 job.Item.ToolTipText = job.Error;
             }
             else
             {
-                job.Item.SubItems[3].Text = "Arrêté";
+                job.Item.SubItems[3].Text = Stopped;
             }
             doneCount++;
             progress.Value = Math.Min(doneCount, progress.Maximum);
-            if (!cancel) statusLabel.Text = string.Format(Fr, "Conversion… {0} / {1}", doneCount, totalCount);
+            if (!cancel) statusLabel.Text = string.Format(Lang.Culture, Converting + " {0} / {1}", doneCount, totalCount);
         }
 
         void Finished()
@@ -972,7 +1023,7 @@ namespace Hevc2Gif
             watch.Stop();
             busy = false;
             SetControlsEnabled(true);
-            goButton.Text = "Lancer";
+            goButton.Text = Lang.T("Lancer", "Start");
             goButton.Enabled = true;
 
             int ok = 0, failed = 0;
@@ -981,13 +1032,14 @@ namespace Hevc2Gif
             {
                 if (job.State == JobState.Done) { ok++; source += job.SourceSize; gif += job.GifSize; }
                 else if (job.State == JobState.Failed) failed++;
-                else job.Item.SubItems[3].Text = "En attente";
+                else job.Item.SubItems[3].Text = Waiting;
             }
             var text = new StringBuilder();
-            if (cancel) text.Append("Arrêté · ");
-            text.AppendFormat(Fr, "{0} fichier{1} créé{1} en {2:N1} s", ok, ok > 1 ? "s" : "", watch.Elapsed.TotalSeconds);
-            if (ok > 0) text.AppendFormat(Fr, " · {0} → {1}", FormatSize(source), FormatSize(gif));
-            if (failed > 0) text.AppendFormat(Fr, " · {0} erreur{1} (double-clic pour le détail)", failed, failed > 1 ? "s" : "");
+            if (cancel) text.Append(Stopped + " · ");
+            text.AppendFormat(Lang.Culture, Lang.T("{0} fichier{1} créé{1} en {2:N1} s", "{0} file{1} created in {2:N1} s"), ok, Lang.S(ok), watch.Elapsed.TotalSeconds);
+            if (ok > 0) text.AppendFormat(Lang.Culture, " · {0} → {1}", FormatSize(source), FormatSize(gif));
+            if (failed > 0)
+                text.AppendFormat(Lang.Culture, Lang.T(" · {0} erreur{1} (double-clic pour le détail)", " · {0} error{1} (double-click for details)"), failed, Lang.S(failed));
             statusLabel.Text = text.ToString();
             clearButton.Enabled = jobs.Count > 0;
 
@@ -1015,20 +1067,23 @@ namespace Hevc2Gif
         {
             string text = job.Error ?? "";
             if (text.IndexOf("Invalid data found", StringComparison.OrdinalIgnoreCase) >= 0
-                || text.IndexOf("moov atom not found", StringComparison.OrdinalIgnoreCase) >= 0) return "vidéo illisible ou corrompue";
-            if (text.IndexOf("No such file", StringComparison.OrdinalIgnoreCase) >= 0) return "fichier introuvable";
-            if (text.IndexOf("Permission denied", StringComparison.OrdinalIgnoreCase) >= 0) return "accès refusé (fichier ou dossier protégé)";
-            if (text.IndexOf("No space left", StringComparison.OrdinalIgnoreCase) >= 0) return "disque plein";
+                || text.IndexOf("moov atom not found", StringComparison.OrdinalIgnoreCase) >= 0)
+                return Lang.T("vidéo illisible ou corrompue", "unreadable or corrupted video");
+            if (text.IndexOf("No such file", StringComparison.OrdinalIgnoreCase) >= 0) return Lang.T("fichier introuvable", "file not found");
+            if (text.IndexOf("Permission denied", StringComparison.OrdinalIgnoreCase) >= 0)
+                return Lang.T("accès refusé (fichier ou dossier protégé)", "access denied (protected file or folder)");
+            if (text.IndexOf("No space left", StringComparison.OrdinalIgnoreCase) >= 0) return Lang.T("disque plein", "disk full");
+            string unknown = Lang.T("inconnue", "unknown");
             string[] lines = text.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length == 0) return "inconnue";
+            if (lines.Length == 0) return unknown;
             string last = lines[lines.Length - 1].Replace(job.Path + ": ", "").Replace(job.Path, "").Trim();
-            return last.Length > 0 ? last : "inconnue";
+            return last.Length > 0 ? last : unknown;
         }
 
         // Exécuté sur un thread de travail : ne touche à aucun contrôle.
         void Convert(Job job, RunOptions options)
         {
-            if (!File.Exists(job.Path)) throw new Exception("Fichier introuvable");
+            if (!File.Exists(job.Path)) throw new Exception(Lang.T("Fichier introuvable", "File not found"));
 
             // 1. Cadence et type de couleurs de la source
             string probe = Run(options.Ffprobe,
@@ -1048,7 +1103,7 @@ namespace Hevc2Gif
                     if (parsed > 0) { sourceFps = parsed; sourceFpsText = value; }
                 }
             }
-            if (probe.IndexOf("frame_rate", StringComparison.Ordinal) < 0) throw new Exception("Aucune piste vidéo lisible");
+            if (probe.IndexOf("frame_rate", StringComparison.Ordinal) < 0) throw new Exception(Lang.T("Aucune piste vidéo lisible", "No readable video track"));
 
             // 2. Chaîne de filtres commune à tous les formats
             var chain = new List<string>();
@@ -1091,22 +1146,22 @@ namespace Hevc2Gif
                 // 3. Passe 1 : palette de 256 couleurs calculée sur toute la vidéo
                 Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -an -sn -vf \"" + filters + ",palettegen=" + options.Preset.PaletteGen
                     + "\" -frames:v 1 -update 1 " + Quote(palette), false);
-                if (cancel) throw new Exception("Arrêté");
+                if (cancel) throw new Exception(Stopped);
 
                 // 4. Passe 2 : encodage du GIF avec cette palette, dans un fichier provisoire
                 Run(options.Ffmpeg, "-v error -nostdin -y -i " + Quote(job.Path) + " -i " + Quote(palette) + " -an -sn -filter_complex \"[0:v]" + filters
                     + "[x];[x][1:v]paletteuse=" + options.Preset.PaletteUse + "\" -loop 0 -f gif " + Quote(partial), false);
                 }
-                if (cancel) throw new Exception("Arrêté");
+                if (cancel) throw new Exception(Stopped);
 
                 long size = new FileInfo(partial).Length;
-                if (size == 0) throw new Exception("Fichier de sortie vide");
+                if (size == 0) throw new Exception(Lang.T("Fichier de sortie vide", "Empty output file"));
 
                 // 5. Compression gifsicle, par l'entrée et la sortie standard : aucun chemin à lui passer, donc aucun
                 //    souci d'accents. Si elle échoue ou n'allège rien, on garde le GIF de ffmpeg.
                 if (options.Gifsicle != null)
                 {
-                    Post(delegate { if (job.State == JobState.Running) job.Item.SubItems[3].Text = "Compression…"; });
+                    Post(delegate { if (job.State == JobState.Running) job.Item.SubItems[3].Text = Lang.T("Compression…", "Compressing…"); });
                     try
                     {
                         Run(options.Gifsicle, "-O2 --lossy=" + options.Lossy.ToString(Inv), false, partial, compressed);
@@ -1201,7 +1256,7 @@ namespace Hevc2Gif
                 };
                 lock (sync)
                 {
-                    if (cancel) throw new Exception("Arrêté");
+                    if (cancel) throw new Exception(Stopped);
                     process.Start();
                     running.Add(process);
                 }
@@ -1236,12 +1291,12 @@ namespace Hevc2Gif
                     else if (captureOutput) output = process.StandardOutput.ReadToEnd();
                     process.WaitForExit();
                     if (feeder != null) feeder.Wait();
-                    if (cancel) throw new Exception("Arrêté");
+                    if (cancel) throw new Exception(Stopped);
                     if (process.ExitCode != 0)
                     {
                         string message;
                         lock (errors) message = errors.ToString().Trim();
-                        throw new Exception(message.Length > 0 ? message : System.IO.Path.GetFileNameWithoutExtension(exe) + " a échoué (code " + process.ExitCode.ToString(Inv) + ")");
+                        throw new Exception(message.Length > 0 ? message : System.IO.Path.GetFileNameWithoutExtension(exe) + Lang.T(" a échoué (code ", " failed (code ") + process.ExitCode.ToString(Inv) + ")");
                     }
                     return output;
                 }

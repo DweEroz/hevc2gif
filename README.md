@@ -1,92 +1,98 @@
 # Hevc2Gif
 
-Convertit des vidéos en GIF, en WebP animé ou en WebM par lot, sous Windows : on glisse les fichiers dans la fenêtre, on clique sur « Lancer ».
+Batch-converts videos to GIF, animated WebP or WebM on Windows: drop the files into the window, click "Start".
 
-Pensé pour de courtes vidéos HEVC (captures d'écran, animations d'interface), il accepte tout ce que ffmpeg sait lire.
+[Version française](README.fr.md)
 
-![Fenêtre de Hevc2Gif](apercu.png)
+Built for short HEVC clips (screen recordings, interface animations), it accepts anything ffmpeg can read.
 
-## Téléchargement
+![Hevc2Gif window](preview.png)
 
-Prendre `Hevc2Gif-x.y.z.zip` sur la page des [releases](https://github.com/DweEroz/hevc2gif/releases/latest) et l'extraire dans un dossier. L'archive contient `Hevc2Gif.exe` et gifsicle. S'il manque ffmpeg, Hevc2Gif propose de l'installer au premier lancement.
+## Download
 
-L'exécutable n'est pas signé : au premier lancement, Windows peut afficher un avertissement SmartScreen.
+Get `Hevc2Gif-x.y.z.zip` from the [releases](https://github.com/DweEroz/hevc2gif/releases/latest) page and extract it into a folder. The archive contains `Hevc2Gif.exe` and gifsicle. If ffmpeg is missing, Hevc2Gif offers to install it on first launch.
 
-## Utilisation
+The executable is not signed: on first launch, Windows may show a SmartScreen warning.
 
-1. Lancer `Hevc2Gif.exe`.
-2. Glisser des vidéos ou des dossiers entiers dans la fenêtre.
-3. Cliquer sur « Lancer ».
+## Usage
 
-Les fichiers convertis sont écrits à côté de chaque vidéo, ou dans un dossier commun au choix. Les réglages sont mémorisés d'une session à l'autre.
+1. Run `Hevc2Gif.exe`.
+2. Drop videos or whole folders into the window.
+3. Click "Start".
 
-Un double-clic sur une ligne terminée ouvre le dossier du fichier converti ; sur une ligne en erreur, il affiche le message complet.
+Converted files are written next to each video, or into a single folder of your choice. Settings are remembered from one session to the next.
 
-## Quel format choisir
+Double-clicking a finished row opens the folder of the converted file; on a failed row, it shows the full error message.
 
-| Format | Nature | Poids sur l'exemple ci-dessous | À utiliser quand |
+The interface is in French when Windows is in French, and in English otherwise. To force a language, launch `Hevc2Gif.exe --lang en` or `Hevc2Gif.exe --lang fr` (from a shortcut, for instance).
+
+## Which format to pick
+
+| Format | What it is | Size on the example below | Use it when |
 |---|---|---|---|
-| GIF | Image animée, 256 couleurs | 1,46 Mo | L'outil de destination n'accepte que des GIF. |
-| WebP animé | Image animée, couleurs complètes | 0,62 Mo | L'outil accepte les images WebP mais pas les vidéos. S'insère comme une image. |
-| WebM | Vidéo VP9, sans le son | 0,11 Mo | L'outil accepte les vidéos. S'insère avec une balise `<video autoplay loop muted playsinline>`. |
+| GIF | Animated image, 256 colours | 1.46 MB | The destination only accepts GIFs. |
+| Animated WebP | Animated image, full colour | 0.62 MB | The destination accepts WebP images but not videos. It is inserted like an image. |
+| WebM | VP9 video, no sound | 0.11 MB | The destination accepts videos. It is inserted with a `<video autoplay loop muted playsinline>` tag. |
 
-Exemple : une capture d'interface de 3,8 s en 1500 × 800 à 60 images/s (2,66 Mo en HEVC), convertie à 25 images/s en pleine largeur, qualité Équilibrée. Le WebM gardé à 60 images/s pèse 0,19 Mo.
+Example: a 3.8 s interface recording, 1500 × 800 at 60 frames/s (2.66 MB in HEVC), converted at 25 frames/s, full width, Balanced quality. The WebM kept at 60 frames/s weighs 0.19 MB.
 
-Chaque format est encodé directement depuis la vidéo source, sans passer par un GIF intermédiaire.
+Each format is encoded straight from the source video, never from an intermediate GIF.
 
-Côté navigateurs, le WebM est lu par Safari sur Mac depuis 2021, mais sur iPhone et iPad seulement à partir d'iOS 17.4 (mars 2024).
+On the browser side, WebM plays in Safari on Mac since 2021, but on iPhone and iPad only from iOS 17.4 (March 2024).
 
-## Réglages
+## Settings
 
-| Réglage | Valeurs | Effet |
+| Setting | Values | Effect |
 |---|---|---|
-| Format | GIF, WebP animé, WebM | Voir ci-dessus. |
-| Largeur | Originale, ou un nombre de pixels | Réduit la vidéo, sans jamais l'agrandir. C'est le réglage qui pèse le plus sur le poids. |
-| Images/s | Originale, ou 10 à 50 | Jamais plus que la cadence de la source. En GIF, « Originale » est plafonnée à 50 : au-delà, les navigateurs ralentissent les GIF. |
-| Qualité | Maximale, Équilibrée, Légère | GIF : choix du tramage (diffusion d'erreur, trame régulière, aucun). WebP : qualité 90, 80, 65. WebM : crf 24, 32, 40. |
-| Compression | Aucune, Légère, Moyenne, Forte | GIF uniquement : allègement avec perte par gifsicle. « Légère » reste invisible à l'œil, les niveaux suivants peuvent laisser des traînées sur les fonds unis. |
+| Format | GIF, Animated WebP, WebM | See above. |
+| Width | Original, or a number of pixels | Shrinks the video, never enlarges it. This is the setting with the biggest effect on file size. |
+| Frames/s | Original, or 10 to 50 | Never more than the source frame rate. For GIF, "Original" is capped at 50: above that, browsers slow GIFs down. |
+| Quality | Maximum, Balanced, Smallest | GIF: dithering method (error diffusion, ordered pattern, none). WebP: quality 90, 80, 65. WebM: crf 24, 32, 40. |
+| Compression | None, Light, Medium, Strong | GIF only: lossy shrinking by gifsicle. "Light" stays invisible to the eye, the higher levels can leave trails on flat backgrounds. |
 
-Ordre de grandeur en GIF, sur le même exemple :
+Rough GIF sizes, on the same example:
 
-| Qualité | Sans compression | Compression légère |
+| Quality | No compression | Light compression |
 |---|---|---|
-| Maximale | 2,58 Mo | 1,71 Mo |
-| Équilibrée | 2,34 Mo | 1,46 Mo |
-| Légère | 2,11 Mo | 1,40 Mo |
+| Maximum | 2.58 MB | 1.71 MB |
+| Balanced | 2.34 MB | 1.46 MB |
+| Smallest | 2.11 MB | 1.40 MB |
 
-Ces chiffres dépendent beaucoup du contenu : une vidéo filmée ou très détaillée donne des GIF bien plus lourds qu'une interface à aplats.
+These figures depend heavily on the content: filmed or very detailed footage gives much larger GIFs than an interface made of flat colours.
 
-## Prérequis
+## Requirements
 
-- Windows 10 ou 11 (le .NET Framework 4 est déjà présent).
-- [ffmpeg](https://ffmpeg.org/). S'il est absent, Hevc2Gif le signale au lancement et propose de l'installer avec winget (`winget install Gyan.FFmpeg`). À la main : cette même commande, ou `ffmpeg.exe` et `ffprobe.exe` posés à côté de l'exécutable.
-- [gifsicle](https://www.lcdf.org/gifsicle/), facultatif, pour le réglage « Compression ». Il est fourni dans l'archive des releases. En compilant soi-même, télécharger le [portage Windows](https://eternallybored.org/misc/gifsicle/) et poser `gifsicle.exe` à côté de `Hevc2Gif.exe`. Sans lui, le réglage est simplement désactivé.
+- Windows 10 or 11 (.NET Framework 4 is already there).
+- [ffmpeg](https://ffmpeg.org/). If it is missing, Hevc2Gif says so at launch and offers to install it with winget (`winget install Gyan.FFmpeg`). By hand: that same command, or `ffmpeg.exe` and `ffprobe.exe` placed next to the executable.
+- [gifsicle](https://www.lcdf.org/gifsicle/), optional, for the "Compression" setting. It ships in the release archive. When building yourself, download the [Windows port](https://eternallybored.org/misc/gifsicle/) and put `gifsicle.exe` next to `Hevc2Gif.exe`. Without it, the setting is simply disabled.
 
-## Compilation
+## Building
 
-Double-cliquer sur `build.bat`. Il utilise le compilateur C# fourni avec Windows : rien à installer.
+Double-click `build.bat`. It uses the C# compiler that ships with Windows: nothing to install.
 
-Pour assembler l'archive d'une release (exécutable, gifsicle, licences), avec `gifsicle.exe` posé à la racine du dépôt :
+The whole program is one file, `Hevc2Gif.cs`. Its comments are in French.
+
+To assemble a release archive (executable, gifsicle, licences), with `gifsicle.exe` placed at the root of the repository:
 
 ```
 powershell -ExecutionPolicy Bypass -File dist\package.ps1 -Version 1.0.0
 ```
 
-## Fonctionnement
+## How it works
 
-Pour chaque vidéo :
+For each video:
 
-1. ffprobe lit la cadence et le type de couleurs. Une source HDR est ramenée en SDR.
-2. En GIF, une première passe ffmpeg calcule une palette de 256 couleurs sur toute la vidéo, une seconde encode le GIF avec cette palette, puis gifsicle allège le résultat si le réglage le demande.
-3. En WebP animé et en WebM, une seule passe ffmpeg encode le fichier (libwebp, ou VP9 à qualité constante).
-4. Le fichier est mis en place une fois entièrement écrit : un fichier existant n'est jamais remplacé par un fichier incomplet, et une vidéo source n'est jamais écrasée.
+1. ffprobe reads the frame rate and the colour type. An HDR source is tone-mapped to SDR.
+2. For GIF, a first ffmpeg pass computes a 256-colour palette over the whole video, a second one encodes the GIF with that palette, then gifsicle shrinks the result if the setting asks for it.
+3. For animated WebP and WebM, a single ffmpeg pass encodes the file (libwebp, or constant-quality VP9).
+4. The file is moved into place once it is fully written: an existing file is never replaced by an incomplete one, and a source video is never overwritten.
 
-Plusieurs vidéos sont traitées en parallèle (jusqu'à 8, selon le processeur).
+Several videos are processed in parallel (up to 8, depending on the processor).
 
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE).
 
-ffmpeg et gifsicle sont des outils tiers, chacun sous sa propre licence. Aucun binaire n'est versionné dans ce dépôt.
+ffmpeg and gifsicle are third-party tools, each under its own licence. No binary is committed to this repository.
 
-L'archive des releases contient gifsicle, sous [GNU General Public License version 2](dist/gifsicle-LICENCE.txt) ; son code source est joint à chaque release. Hevc2Gif le lance comme un programme séparé.
+The release archive contains gifsicle, under the [GNU General Public License version 2](dist/gifsicle-LICENCE.txt); its source code is attached to every release. Hevc2Gif runs it as a separate program.

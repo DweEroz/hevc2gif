@@ -20,6 +20,7 @@ Copy-Item (Join-Path $root 'gifsicle.exe') $stage
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
 Copy-Item (Join-Path $PSScriptRoot 'gifsicle-LICENCE.txt') $stage
 Copy-Item (Join-Path $PSScriptRoot 'LISEZMOI.txt') $stage
+Copy-Item (Join-Path $PSScriptRoot 'README.txt') $stage
 
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
