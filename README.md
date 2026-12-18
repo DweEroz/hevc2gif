@@ -1,0 +1,64 @@
+# Hevc2Gif
+
+Convertit des vidéos en GIF par lot, sous Windows : on glisse les fichiers dans la fenêtre, on clique sur « Lancer ».
+
+Pensé pour de courtes vidéos HEVC (captures d'écran, animations d'interface), il accepte tout ce que ffmpeg sait lire.
+
+![Fenêtre de Hevc2Gif](apercu.png)
+
+## Utilisation
+
+1. Lancer `Hevc2Gif.exe`.
+2. Glisser des vidéos ou des dossiers entiers dans la fenêtre.
+3. Cliquer sur « Lancer ».
+
+Les GIF sont écrits à côté de chaque vidéo, ou dans un dossier commun au choix. Les réglages sont mémorisés d'une session à l'autre.
+
+Un double-clic sur une ligne terminée ouvre le dossier du GIF ; sur une ligne en erreur, il affiche le message complet.
+
+## Réglages
+
+| Réglage | Valeurs | Effet |
+|---|---|---|
+| Largeur | Originale, ou un nombre de pixels | Réduit la vidéo, sans jamais l'agrandir. C'est le réglage qui pèse le plus sur le poids. |
+| Images/s | 10 à 50 | Plafonné à 50 : au-delà, les navigateurs ralentissent les GIF. Jamais plus que la cadence de la source. |
+| Qualité | Maximale, Équilibrée, Légère | Choix du tramage : diffusion d'erreur, trame régulière, ou aucun. |
+| Compression | Aucune, Légère, Moyenne, Forte | Allègement avec perte par gifsicle. « Légère » reste invisible à l'œil, les niveaux suivants peuvent laisser des traînées sur les fonds unis. |
+
+Ordre de grandeur, sur une capture d'interface de 3,8 s en 1500 × 800 à 60 images/s (2,66 Mo en HEVC), convertie à 25 images/s en pleine largeur :
+
+| Qualité | Sans compression | Compression légère |
+|---|---|---|
+| Maximale | 2,58 Mo | 1,71 Mo |
+| Équilibrée | 2,34 Mo | 1,46 Mo |
+| Légère | 2,11 Mo | 1,40 Mo |
+
+Ces chiffres dépendent beaucoup du contenu : une vidéo filmée ou très détaillée donne des GIF bien plus lourds qu'une interface à aplats.
+
+## Prérequis
+
+- Windows 10 ou 11 (le .NET Framework 4 est déjà présent).
+- [ffmpeg](https://ffmpeg.org/), dans le `PATH` ou posé à côté de l'exécutable. Le plus simple : `winget install Gyan.FFmpeg`.
+- [gifsicle](https://www.lcdf.org/gifsicle/), facultatif, pour le réglage « Compression ». Télécharger le [portage Windows](https://eternallybored.org/misc/gifsicle/) et poser `gifsicle.exe` à côté de `Hevc2Gif.exe`. Sans lui, le réglage est simplement désactivé.
+
+## Compilation
+
+Double-cliquer sur `build.bat`. Il utilise le compilateur C# fourni avec Windows : rien à installer.
+
+## Fonctionnement
+
+Pour chaque vidéo :
+
+1. ffprobe lit la cadence et le type de couleurs. Une source HDR est ramenée en SDR.
+2. Une première passe ffmpeg calcule une palette de 256 couleurs sur toute la vidéo.
+3. Une seconde passe encode le GIF avec cette palette.
+4. gifsicle allège le résultat, si le réglage le demande.
+5. Le GIF est mis en place une fois entièrement écrit : un GIF existant n'est jamais remplacé par un fichier incomplet.
+
+Plusieurs vidéos sont traitées en parallèle (jusqu'à 8, selon le processeur).
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE).
+
+ffmpeg et gifsicle sont des outils tiers, non distribués dans ce dépôt, chacun sous sa propre licence.

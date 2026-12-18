@@ -1,0 +1,4 @@
+# Binaires : l'exécutable se recompile avec build.bat, gifsicle se télécharge à part (voir README)
+*.exe
+# Réglages locaux de l'utilisateur
+Hevc2Gif.ini
